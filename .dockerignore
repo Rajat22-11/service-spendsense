@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.vscode
+target
+.env
+.env.*
+!.env.example
+*.log
+*.md
+
+# Certificates and keys
+*.pem
+*.cert
+*.key

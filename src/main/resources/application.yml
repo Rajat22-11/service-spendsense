@@ -1,23 +1,89 @@
 spring:
   application:
-    name: PersonalFinanceApplication
-
-  profiles:
-    default: ${SPRING_PROFILES_DEFAULT:dev}
-
+    name: service-spendsense
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger}
+    username: ${DB_USERNAME:ledger}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      data-source-properties:
+        # Postgres puts the offending values into error details, and those must not reach the log.
+        "[logServerErrorDetail]": false
+        # Seconds. Without it a lost connection can block a thread for good.
+        "[socketTimeout]": 60
+        "[tcpKeepAlive]": true
   jpa:
-    hibernate:
-      ddl-auto: none
     open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: spendsense-ledger
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 50
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      concurrency: 2
+      auto-startup: ${KAFKA_LISTENER_ENABLED:true}
+  jackson:
+    time-zone: Asia/Kolkata
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+  data:
+    web:
+      pageable:
+        default-page-size: 20
+        max-page-size: 100
+        serialization-mode: via_dto
 
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-    baseline-on-migrate: true
+app:
+  owner:
+    email: ${APP_OWNER_EMAIL:}
+    password-hash: ${APP_OWNER_PASSWORD_HASH:}
+    mailbox-id: ${APP_OWNER_MAILBOX_ID:primary}
+  registration-enabled: ${APP_REGISTRATION_ENABLED:false}
+  cors-origin: ${APP_CORS_ORIGIN:}
+  topic: spendsense.transactions
+  retry:
+    initial-interval: 1s
+    max-interval: 60s
 
-  sql:
-    init:
-      mode: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
 
 server:
-  port: 8080
+  port: ${PORT:8080}
+
+logging:
+  level:
+    root: ${LOG_LEVEL:INFO}
+    # Prints constraint messages and SQL values. Errors are logged by type instead.
+    "[org.hibernate.orm.jdbc.error]": "OFF"
+
+---
+# Applies only with SPRING_PROFILES_ACTIVE=aiven. Uses SASL over TLS (the SASL port in the Aiven Console).
+spring:
+  config:
+    activate:
+      on-profile: aiven
+  kafka:
+    security:
+      protocol: SASL_SSL
+    ssl:
+      trust-store-type: PEM
+      # Full text of the Aiven project CA certificate, including the BEGIN and END lines
+      trust-store-certificates: ${KAFKA_CA_CERT}
+    properties:
+      "[sasl.mechanism]": ${KAFKA_SASL_MECHANISM:SCRAM-SHA-256}
+      "[sasl.jaas.config]": >-
+        org.apache.kafka.common.security.scram.ScramLoginModule required
+        username="${KAFKA_USERNAME}" password="${KAFKA_PASSWORD}";

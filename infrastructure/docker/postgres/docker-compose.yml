@@ -1,46 +1,23 @@
-version: "3.9"
-
+# Local database. From the repository root:
+#   docker compose --env-file .env -f infrastructure/docker/postgres/docker-compose.yml up -d
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: personal-finance-postgres
+    container_name: spendsense-ledger-postgres
     restart: unless-stopped
-
     ports:
       - "5432:5432"
-
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ${DB_USERNAME:-ledger}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
-      - personal_finance_pg_data:/var/lib/postgresql/data
-
+      - ledger_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-ledger} -d ledger"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # OPTIONAL: pgAdmin (enable only if you want browser-based DB UI)
-  pgadmin:
-    image: dpage/pgadmin4:8
-    container_name: personal-finance-pgadmin
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-    ports:
-      - "5050:80"
-
-    environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
-
-    profiles:
-      - tools
-
 volumes:
-  personal_finance_pg_data:
+  ledger_pg_data:
