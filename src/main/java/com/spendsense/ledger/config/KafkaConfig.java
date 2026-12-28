@@ -1,24 +1,18 @@
 package com.spendsense.ledger.config;
 
+import com.spendsense.ledger.common.DatabaseErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.RecoverableDataAccessException;
-import org.springframework.dao.TransientDataAccessException;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.converter.ConversionException;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.messaging.handler.invocation.MethodArgumentResolutionException;
-import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.util.backoff.ExponentialBackOff;
-
-import java.sql.SQLException;
-import java.sql.SQLRecoverableException;
-import java.sql.SQLTransientException;
 
 /** Error handling. Consumer settings are in application.yml. */
 @Configuration
@@ -36,7 +30,7 @@ public class KafkaConfig {
         ExponentialBackOff unlimited = backOff(properties.retry());
 
         DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, limited);
-        handler.setBackOffFunction((record, exception) -> isDatabaseUnavailable(exception) ? unlimited : null);
+        handler.setBackOffFunction((record, exception) -> DatabaseErrors.isUnavailable(exception) ? unlimited : null);
         // These are not retried by default.
         handler.removeClassification(ConversionException.class);
         handler.removeClassification(MessageConversionException.class);
@@ -47,7 +41,7 @@ public class KafkaConfig {
         handler.setLogLevel(KafkaException.Level.DEBUG);
         handler.setRetryListeners((record, exception, attempt) ->
                 log.warn("event failed topic={} partition={} offset={} attempt={} error={}", record.topic(),
-                        record.partition(), record.offset(), attempt, rootCause(exception).getClass().getSimpleName()));
+                        record.partition(), record.offset(), attempt, NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName()));
         return handler;
     }
 
@@ -55,33 +49,5 @@ public class KafkaConfig {
         ExponentialBackOff backOff = new ExponentialBackOff(retry.initialInterval().toMillis(), 2.0);
         backOff.setMaxInterval(retry.maxInterval().toMillis());
         return backOff;
-    }
-
-    static boolean isDatabaseUnavailable(Throwable thrown) {
-        for (Throwable cause = thrown; cause != null; cause = cause.getCause()) {
-            if (cause instanceof CannotCreateTransactionException
-                    || cause instanceof DataAccessResourceFailureException
-                    || cause instanceof TransientDataAccessException
-                    || cause instanceof RecoverableDataAccessException
-                    || cause instanceof SQLTransientException
-                    || cause instanceof SQLRecoverableException
-                    || cause instanceof SQLException sql && isUnavailableState(sql.getSQLState())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Connection lost (08), out of resources (53), shut down by an operator (57). */
-    private static boolean isUnavailableState(String state) {
-        return state != null && (state.startsWith("08") || state.startsWith("53") || state.startsWith("57"));
-    }
-
-    private static Throwable rootCause(Throwable thrown) {
-        Throwable cause = thrown;
-        while (cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return cause;
     }
 }

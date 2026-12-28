@@ -77,7 +77,31 @@ class IsolationTest extends IntegrationTest {
         assertThat(post(bela, "/api/settlements", repayment + b.friend() + ", \"txnId\": " + a.credit() + "}")
                 .status()).isEqualTo(404);
 
+        String row = "{\"rows\": [{\"importKey\": \"1\", \"kind\": \"EXPENSE\", \"direction\": \"DEBIT\", "
+                + "\"amount\": \"5\", \"txnDate\": \"2026-12-05\", ";
+        assertThat(post(bela, "/api/transactions/import", row + "\"accountId\": " + a.account() + "}]}").status())
+                .isEqualTo(404);
+        assertThat(post(bela, "/api/transactions/import", row + "\"categoryId\": " + a.category() + "}]}").status())
+                .isEqualTo(404);
+
         assertThat(everything()).isEqualTo(before);
+    }
+
+    @Test
+    void anotherUsersRowsNeverMatchOrCount() {
+        TestEvents.store(importer, TestEvents.debit("asha", "d"));
+        String body = "{\"rows\": [{\"importKey\": \"1\", \"kind\": \"EXPENSE\", \"direction\": \"DEBIT\", "
+                + "\"amount\": \"1234.10\", \"txnDate\": \"2026-12-05\"}]}";
+        Reply reply = post(bela, "/api/transactions/import", body);
+        assertThat(reply.body().get("imported").asInt()).isOne();
+        assertThat(reply.body().get("unmatchedBankTransactionIds")).isEmpty();
+        // The same key is free for another user.
+        assertThat(post(asha, "/api/transactions/import", body.replace("1234.10", "7")).body().get("imported")
+                .asInt()).isOne();
+        String bank = "{\"bank\": \"BOB\", \"instrument\": \"BANK_ACCOUNT\", \"last4\": \"1111\", \"name\": \"BOB\"}";
+        long account = post(asha, "/api/accounts", bank).id();
+        assertThat(post(bela, "/api/accounts", bank).text("balance")).isEqualTo("0.00");
+        assertThat(patch(bela, "/api/accounts/" + account, "{\"openingBalance\": \"9\"}").status()).isEqualTo(404);
     }
 
     @Test
@@ -139,6 +163,7 @@ class IsolationTest extends IntegrationTest {
         assertThat(foreign.status()).as(method + " " + path).isEqualTo(404);
         assertThat(missing.status()).isEqualTo(404);
         assertThat(foreign.text("detail")).isEqualTo(missing.text("detail"));
+        assertThat(foreign.text("code")).isEqualTo(missing.text("code")).isEqualTo("NOT_FOUND");
         assertThat(foreign.text("title")).isEqualTo(missing.text("title"));
     }
 

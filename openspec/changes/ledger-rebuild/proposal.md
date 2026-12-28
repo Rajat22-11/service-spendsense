@@ -16,6 +16,8 @@ Source of truth: `docs/ledger-service-brief.md`.
 - Review bank rows, enter cash rows by hand, and suggest a category from earlier reviewed rows.
 - Split expenses with friends, record repayments and show balances.
 - Store card statements and serve a monthly summary.
+- Prepare the API for a Next.js UI: a stable reason code and field names in every error, 503 instead of a false 401 when the database is down, and headers a browser can read.
+- Log every request and every event with an id to follow, and without private data.
 - Add sign-up (off by default), admin APIs, Docker, Render, GitHub Actions and a README.
 
 ### Removed
@@ -34,7 +36,7 @@ In: users and login, mailbox ownership, ingestion, accounts, categories, bank an
 
 ### Non-goals
 
-- UI, budgets, goals, reminders, other banks.
+- The UI itself (a separate Next.js project), budgets, goals, reminders, other banks.
 - Email verification, password reset, token login, login rate limiting.
 - Friends with their own logins.
 - Changes to the fetcher or the parser.
@@ -44,12 +46,13 @@ In: users and login, mailbox ownership, ingestion, accounts, categories, bank an
 
 ### New Capabilities
 
-- `users-auth`: accounts of people, login, roles, sign-up, isolation between users, and what may be logged.
+- `users-auth`: accounts of people, login, roles, sign-up, isolation between users, and what must never be logged.
 - `event-ingestion`: consuming parsed events, finding the owner, deduplication, and saved failures.
 - `transactions`: listing and reviewing bank rows, entering manual rows, and suggested categories.
 - `accounts-categories`: accounts created from events, and per-user categories.
 - `friend-splits`: friends, shares of expenses, settlements and balances.
 - `summary-statements`: card statements and the monthly summary.
+- `api-support`: error format and reason codes, browser access, request ids and logs.
 
 ### Modified Capabilities
 

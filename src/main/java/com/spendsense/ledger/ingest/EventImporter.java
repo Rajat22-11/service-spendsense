@@ -1,8 +1,8 @@
 package com.spendsense.ledger.ingest;
 
 import com.spendsense.ledger.account.AccountService;
-import com.spendsense.ledger.common.ConflictException;
-import com.spendsense.ledger.common.NotFoundException;
+import com.spendsense.ledger.common.ApiException;
+import com.spendsense.ledger.common.ErrorCode;
 import com.spendsense.ledger.statement.CardStatement;
 import com.spendsense.ledger.statement.CardStatementRepository;
 import com.spendsense.ledger.transaction.BankTransaction;
@@ -45,7 +45,7 @@ public class EventImporter {
     /** Returns once the event or its failure is saved. Any exception means that neither is. */
     void importRecord(String payload, Position position) {
         try {
-            store(payload);
+            store(payload, position);
         } catch (RejectedEventException e) {
             saveFailure(payload, position, e.reason(), e.getMessage());
         }
@@ -53,18 +53,18 @@ public class EventImporter {
 
     /** Tries a saved failure again and removes it once its event is stored. */
     void retry(Long id) {
-        IngestionFailure failure = failures.findById(id).orElseThrow(NotFoundException::new);
+        IngestionFailure failure = failures.findById(id).orElseThrow(ApiException::notFound);
         Position position = new Position(failure.getTopic(), failure.getPartitionNo(), failure.getRecordOffset());
         try {
-            store(failure.getPayload());
+            store(failure.getPayload(), position);
         } catch (RejectedEventException e) {
             saveFailure(failure.getPayload(), position, e.reason(), e.getMessage());
-            throw new ConflictException("Still not stored: " + e.getMessage());
+            throw new ApiException(ErrorCode.EVENT_STILL_REJECTED, "Still not stored: " + e.getMessage());
         } catch (RuntimeException e) {
             // Fails as well if the database is unavailable, which leaves the failure as it was.
             saveFailure(failure.getPayload(), position, FailureReason.UNEXPECTED_ERROR,
                     e.getClass().getSimpleName());
-            throw new ConflictException("Still not stored: unexpected error");
+            throw new ApiException(ErrorCode.EVENT_STILL_REJECTED, "Still not stored: unexpected error");
         }
         failures.deleteById(id);
     }
@@ -77,23 +77,26 @@ public class EventImporter {
     }
 
     /** Stores the event unless its owner already has it. */
-    private void store(String payload) {
+    private void store(String payload, Position position) {
         LedgerEvent event = LedgerEvent.read(payload);
-        transaction.executeWithoutResult(status -> {
+        Boolean stored = transaction.execute(status -> {
             Long userId = mailboxes.findByMailboxId(event.source().mailboxId())
                     .map(Mailbox::getUserId)
                     .orElseThrow(() -> new RejectedEventException(FailureReason.UNKNOWN_MAILBOX,
                             "source.mailboxId is not mapped to a user"));
-            switch (event.eventType()) {
+            return switch (event.eventType()) {
                 case TRANSACTION -> storeTransaction(userId, event);
                 case CARD_STATEMENT -> storeStatement(userId, event);
-            }
+            };
         });
+        log.info("event outcome={} type={} topic={} partition={} offset={}",
+                Boolean.TRUE.equals(stored) ? "STORED" : "DUPLICATE", event.eventType(), position.topic(),
+                position.partition(), position.offset());
     }
 
-    private void storeTransaction(Long userId, LedgerEvent event) {
+    private boolean storeTransaction(Long userId, LedgerEvent event) {
         if (transactions.isStored(userId, event.dedupeKey())) {
-            return;
+            return false;
         }
         LedgerEvent.Transaction txn = event.transaction();
         LedgerEvent.Counterparty counterparty = event.counterparty();
@@ -111,17 +114,19 @@ public class EventImporter {
                 txn.referenceNo(),
                 event.parser() == null ? null : event.parser().ruleId(),
                 event.source().matchedText()));
+        return true;
     }
 
-    private void storeStatement(Long userId, LedgerEvent event) {
+    private boolean storeStatement(Long userId, LedgerEvent event) {
         if (statements.existsByUserIdAndDedupeKey(userId, event.dedupeKey())) {
-            return;
+            return false;
         }
         LedgerEvent.Statement statement = event.statement();
         statements.save(new CardStatement(userId, event.dedupeKey(), accountOf(userId, event),
                 event.account().cardProduct(), statement.period(),
                 LedgerEvent.money(statement.totalDue(), "statement.totalDue"),
                 LedgerEvent.money(statement.minimumDue(), "statement.minimumDue"), statement.dueDate()));
+        return true;
     }
 
     private Long accountOf(Long userId, LedgerEvent event) {

@@ -1,7 +1,7 @@
 # service-spendsense
 
 A small multi-user ledger. It reads parsed bank events from Kafka, stores them in Postgres, and serves an API to review
-them, split expenses with friends and see a monthly summary. There is no UI yet.
+them, split expenses with friends and see a monthly summary. The UI is a separate Next.js project.
 
 ```text
 email-fetcher-module -> email-parser-module -> [spendsense.transactions] -> service-spendsense -> Postgres
@@ -68,7 +68,7 @@ The tests start their own Postgres and Kafka. Docker must be running.
 ## API
 
 HTTP Basic login on everything except `/actuator/health` and sign-up. Money is a string such as `"1234.10"`. Errors are
-`application/problem+json`. Lists take `page` and `size` (at most 100), newest first.
+`application/problem+json` with a `code`, see [Errors](#errors). Lists take `page` and `size` (at most 100), newest first.
 
 | Method and path | Use |
 |---|---|
@@ -82,15 +82,122 @@ HTTP Basic login on everything except `/actuator/health` and sign-up. Money is a
 | `GET, POST /api/friends`, `PATCH /api/friends/{id}` | friends with balances |
 | `GET /api/friends/{id}/history` | shares and repayments |
 | `POST /api/settlements`, `DELETE /api/settlements/{id}` | record or undo a repayment |
-| `GET /api/accounts`, `PATCH /api/accounts/{id}` | list, rename |
+| `POST /api/transactions/import` | add up to 5000 earlier rows; safe to repeat |
+| `GET, POST /api/accounts`, `PATCH /api/accounts/{id}` | list with balance, add, rename, set the opening balance |
 | `GET, POST /api/categories`, `PATCH /api/categories/{id}` | list, add, rename |
 | `GET /api/statements` | card statements |
-| `GET /api/summary?month=2026-12` | spent, refunds, income, categories, what friends owe |
+| `GET /api/summary?month=2026-12` | spent, refunds, income, invested, categories, what friends owe |
 | `GET /api/admin/users`, `PATCH /api/admin/users/{id}` | list, activate, deactivate |
 | `GET, POST /api/admin/mailboxes`, `DELETE /api/admin/mailboxes/{id}` | map a mailbox to a user |
 | `GET /api/admin/ingestion-failures`, `DELETE .../{id}`, `POST .../{id}/retry` | events that could not be stored |
 
 `PATCH /api/transactions/{id}` must send the `version` it was based on. A stale version gives 409: load the row again.
+
+A list is a page: `{"content": [...], "page": {"size": 20, "number": 0, "totalElements": 57, "totalPages": 3}}`. The
+first page is number 0.
+
+### Errors
+
+```json
+{
+  "status": 409,
+  "title": "Conflict",
+  "code": "STALE_VERSION",
+  "detail": "Changed since it was loaded; load it again",
+  "instance": "/api/transactions/12",
+  "requestId": "0b6c1c1e-6f0e-4d8e-9a53-0c3c5a1f2b77"
+}
+```
+
+Decide by `code`, which stays the same. `detail` can be shown to the user, but its wording may change.
+`VALIDATION_FAILED` and `INVALID_PARAMETER` also have `errors`, such as `{"amount": "must be greater than 0"}`. An element
+of a list is named by its position: `[1].amount`.
+
+| Status | `code` | What the UI can do |
+|---|---|---|
+| 400 | `VALIDATION_FAILED`, `INVALID_PARAMETER` | show each reason next to its field |
+| 400 | `KIND_DIRECTION_MISMATCH`, `INVALID_STATUS`, `DUPLICATE_SHARE`, `WRONG_CURRENT_PASSWORD`, `INVALID_PASSWORD` | show `detail` in the form |
+| 400 | `MALFORMED_BODY`, `BAD_REQUEST` | a bug in the UI |
+| 401 | `LOGIN_REQUIRED`, `LOGIN_FAILED` | go to the login page |
+| 403 | `FORBIDDEN` | hide the admin pages |
+| 404 | `NOT_FOUND` | the row is gone, or belongs to somebody else |
+| 405, 406, 415 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | a bug in the UI |
+| 409 | `STALE_VERSION` | load the row again, then let the user repeat the change |
+| 409 | `NAME_TAKEN`, `EMAIL_TAKEN`, `MAILBOX_TAKEN` | ask for another value |
+| 409 | `BANK_FACT_READ_ONLY`, `BANK_ROW_NOT_DELETABLE`, `ROW_IS_SPLIT`, `ROW_HAS_REPAYMENTS` | show `detail`; it says what to change first |
+| 409 | `NOT_AN_EXPENSE`, `SHARES_EXCEED_AMOUNT`, `NOT_A_CREDIT`, `REPAYMENT_EXISTS`, `REPAYMENTS_EXCEED_AMOUNT` | show `detail` in the form |
+| 409 | `EVENT_STILL_REJECTED`, `CONFLICT` | show `detail` |
+| 500 | `UNEXPECTED_ERROR` | show `requestId`, which finds the log line |
+| 503 | `SERVICE_UNAVAILABLE` | keep the user logged in and try again after `Retry-After` seconds |
+
+## Call it from Next.js
+
+Call the API from the Next.js server (server components, route handlers, server actions), not from the browser. After a
+successful `GET /api/me`, keep the email and password in an encrypted `httpOnly`, `secure`, `sameSite` cookie, for
+example with `iron-session`. Browser scripts then never see the password.
+
+```js
+// lib/ledger.mjs, for the server only
+const BASE = process.env.LEDGER_URL ?? 'http://localhost:8080';
+
+export class LedgerError extends Error {
+  constructor(problem) {
+    super(problem.detail);
+    this.status = problem.status;
+    this.code = problem.code;
+    this.fields = problem.errors ?? {};
+    this.requestId = problem.requestId;
+  }
+}
+
+export async function ledger(login, path, { method = 'GET', body } = {}) {
+  const response = await fetch(BASE + path, {
+    method,
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(`${login.email}:${login.password}`).toString('base64'),
+      'X-Request-Id': crypto.randomUUID(),
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+    // A sleeping service on Render needs a minute or more to start.
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (response.status === 204) return null;
+  const type = response.headers.get('content-type') ?? '';
+  // Render answers in HTML while the service is starting.
+  if (!type.includes('json')) {
+    throw new LedgerError({ status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'The service is starting' });
+  }
+  const data = await response.json();
+  if (!response.ok) throw new LedgerError(data);
+  return data;
+}
+```
+
+- **Never cache answers between users.** That is why the example has `cache: 'no-store'`.
+- **Money stays a string.** Do not calculate with `Number`. The API already returns sums, shares and balances.
+- **Send back `version`** from the loaded row with each `PATCH /api/transactions/{id}`.
+- **The first request after a pause is slow**, because Render has stopped the service. Show a "waking up" message, and check
+  that your Next.js host allows a server request to take that long.
+- **`X-Request-Id`** is optional: 8 to 64 letters, digits or hyphens. The same id is in the answer, in `requestId` and on
+  every log line of the request.
+
+`APP_CORS_ORIGIN` is only needed for calls straight from the browser. It holds one origin without a slash at the end:
+`http://localhost:3000` in the local `.env`, the address of the UI on Render.
+
+## Logs
+
+```text
+request method=PATCH route=/api/transactions/{id} status=409 code=STALE_VERSION ms=38 userId=1
+event outcome=STORED type=TRANSACTION topic=spendsense.transactions partition=0 offset=41
+event not stored topic=spendsense.transactions partition=0 offset=42 reason=UNKNOWN_MAILBOX
+```
+
+Each request gives one line, and so does each event (`STORED`, `DUPLICATE` or not stored). An unexpected error adds a line
+with its type and the place in the code. The request id is in brackets before the class name. Names, emails, VPAs, account
+digits, payloads and passwords are never logged. `LOG_LEVEL=DEBUG` is for local use only: libraries then log what they
+like, including values.
 
 ## Add a user
 

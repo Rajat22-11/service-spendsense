@@ -35,7 +35,7 @@ public abstract class IntegrationTest {
     protected static final String HASH = "{bcrypt}$2a$04$D6AVFTJytLfH9ab9/7u8GOo4uMG43j32BI5YsHownn2ceVoWH41qi";
 
     @ServiceConnection
-    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:15-alpine");
+    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
 
     static {
         POSTGRES.start();

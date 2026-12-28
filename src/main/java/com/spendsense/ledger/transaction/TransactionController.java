@@ -30,10 +30,12 @@ public class TransactionController {
 
     private final TransactionService transactions;
     private final FriendService friends;
+    private final ImportService imports;
 
-    public TransactionController(TransactionService transactions, FriendService friends) {
+    public TransactionController(TransactionService transactions, FriendService friends, ImportService imports) {
         this.transactions = transactions;
         this.friends = friends;
+        this.imports = imports;
     }
 
     @GetMapping
@@ -55,6 +57,11 @@ public class TransactionController {
     @ResponseStatus(HttpStatus.CREATED)
     TransactionDetail add(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody NewTransaction entry) {
         return transactions.add(user.id(), entry);
+    }
+
+    @PostMapping("/import")
+    ImportResult importRows(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody ImportRequest request) {
+        return imports.run(user.id(), request);
     }
 
     @PatchMapping("/{id}")

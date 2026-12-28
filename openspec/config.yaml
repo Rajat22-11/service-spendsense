@@ -4,29 +4,46 @@ schema: spec-driven
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
 # Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  The documentation of this service is in docs/ (start at docs/README.md) and must always match the code.
+  A change that alters behaviour, the API, messages, the schema, settings, security, deployment or operations
+  is not complete until docs/ is updated in the same change.
+
+  Which page to update:
+  - endpoint, request, response or error code: docs/api/ (all codes are listed in docs/api/README.md),
+    and the API and error tables in README.md
+  - Kafka message or topic: docs/04-message-contracts.md, docs/01-system-overview.md
+  - packages, layers or a design decision: docs/05-service-architecture.md
+  - database migration: docs/06-data-model.md
+  - consuming, deduplication, retries or failures: docs/07-event-ingestion.md
+  - rules for transactions, categories, accounts, splits, settlements or the summary: docs/08-business-rules.md
+  - login, roles, CORS or logging rules: docs/09-authentication-security.md
+  - environment variable, setting, deployment or CI: docs/10-infrastructure-deployment.md and .env.example
+  - log lines, runbooks or troubleshooting: docs/11-operations.md
+  - local setup or tests: docs/12-development.md
+  - a limit that is added or removed: docs/13-known-limits.md
+  - fetcher or parser behaviour (separate repositories): docs/02-email-fetcher.md, docs/03-email-parser.md
+
+  docs/ledger-service-brief.md is the original brief, kept as history. Do not update it.
+  API examples in docs/api/ are real responses. After changing an endpoint, take its examples from the running
+  service or its tests, with fake data only.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Under Impact, name the pages in docs/ that the change affects, or say that none are and why
+  tasks:
+    - End with a task that updates the affected pages in docs/, naming them
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.
 # This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Update docs/ together with the code, also for work that no task names
+      - Before reporting the change as done, compare the diff with the list of pages in the project context
+  archive:
+    guidance:
+      - Before archiving, check that docs/ describes the behaviour as implemented, and fix it if not

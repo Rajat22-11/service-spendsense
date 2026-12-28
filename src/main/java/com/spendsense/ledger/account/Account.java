@@ -8,6 +8,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import lombok.Getter;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
 @Entity
 @Getter
 public class Account {
@@ -22,6 +25,8 @@ public class Account {
     private Instrument instrument;
     private String last4;
     private String cardProduct;
+    private BigDecimal openingBalance = BigDecimal.ZERO;
+    private LocalDate openingDate;
 
     protected Account() {
     }
@@ -37,7 +42,24 @@ public class Account {
         this.cardProduct = cardProduct;
     }
 
-    void rename(String name) {
-        this.name = name;
+    Account(Long userId, NewAccount account) {
+        this.userId = userId;
+        this.name = account.name().strip();
+        this.bank = account.bank().strip();
+        this.instrument = account.instrument();
+        this.last4 = account.last4();
+        change(new AccountChange(null, account.openingBalance(), account.openingDate()));
+    }
+
+    void change(AccountChange change) {
+        if (change.name() != null) {
+            name = change.name().strip();
+        }
+        if (change.openingBalance() != null) {
+            openingBalance = change.openingBalance().setScale(2);
+        }
+        if (change.openingDate() != null) {
+            openingDate = change.openingDate();
+        }
     }
 }

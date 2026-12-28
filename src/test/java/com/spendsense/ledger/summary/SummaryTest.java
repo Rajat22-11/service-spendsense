@@ -58,6 +58,22 @@ class SummaryTest extends IntegrationTest {
     }
 
     @Test
+    void reportsInvestmentsOnTheirOwn() {
+        row("EXPENSE", "DEBIT", "400", "2026-12-05");
+        row("INVESTMENT", "DEBIT", "650", "2026-12-06");
+        row("INVESTMENT", "CREDIT", "100", "2027-01-06");
+        long ignored = row("INVESTMENT", "DEBIT", "70", "2026-12-08");
+        patch(asha, "/api/transactions/" + ignored, "{\"version\": 0, \"status\": \"IGNORED\"}");
+
+        assertTotals(december(), "400.00", "0.00", "400.00", "0.00");
+        assertThat(december().text("invested")).isEqualTo("650.00");
+        assertThat(december().body().get("byCategory")).hasSize(1);
+        Reply january = get(asha, "/api/summary?month=2027-01");
+        assertThat(january.text("invested")).isEqualTo("-100.00");
+        assertThat(january.text("income")).isEqualTo("0.00");
+    }
+
+    @Test
     void netSpendCanBeNegative() {
         row("REFUND", "CREDIT", "150", "2026-12-06");
         assertTotals(december(), "0.00", "150.00", "-150.00", "0.00");

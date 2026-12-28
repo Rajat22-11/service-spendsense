@@ -90,6 +90,13 @@ class FriendBalanceTest extends IntegrationTest {
     }
 
     @Test
+    void aSplitRowCannotBecomeAnInvestment() {
+        long id = expense("100");
+        assertThat(split(id, share(ravi, "40")).status()).isEqualTo(200);
+        assertThat(change(id, "\"kind\": \"INVESTMENT\"").text("code")).isEqualTo("ROW_IS_SPLIT");
+    }
+
+    @Test
     void recordsAndUndoesARepayment() {
         split(expense("900"), share(ravi, "500"));
         Reply cash = settle(ravi, "300", null);

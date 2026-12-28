@@ -132,7 +132,7 @@ class KafkaIngestTest extends IntegrationTest {
     }
 
     @Test
-    void replayingTheTopicAddsNothing() throws Exception {
+    void replayingTheTopicAddsNothing(CapturedOutput output) throws Exception {
         user("asha");
         send(TOPIC, debit("asha", "private-key-7"));
         send(TOPIC, TestEvents.statement("asha", "2026-11"));
@@ -141,6 +141,9 @@ class KafkaIngestTest extends IntegrationTest {
         awaitCommitted();
         assertThat(count("txn")).isOne();
         assertThat(count("account")).isOne();
+        assertThat(output.getAll()).containsPattern(
+                "event outcome=STORED type=TRANSACTION topic=" + TOPIC + " partition=0 offset=\\d+")
+                .contains("event outcome=STORED type=CARD_STATEMENT", "event outcome=DUPLICATE type=TRANSACTION");
     }
 
     @Test

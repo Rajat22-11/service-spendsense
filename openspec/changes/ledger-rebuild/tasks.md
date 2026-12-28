@@ -10,7 +10,7 @@ Order follows section 11 of `docs/ledger-service-brief.md`. Behavior: `specs/`. 
 - [x] 1.2 Move the code to `com.spendsense.ledger` and rename the main class to `LedgerApplication`; verify the existing tests pass and no `com.finance` remains under `src/`
 - [x] 1.3 Remove devtools, `spring-dotenv` and the pgAdmin service, and merge the settings into one `application.yml` with the `DB_*` variables; verify the existing tests pass and `docker compose config` lists only Postgres
 - [x] 1.4 Replace `V1` and `V2` with `V1__schema.sql` from design.md; remove H2, `BaseEntity`, the enums, auditing, the old entities, services, controllers, DTOs, exception and tests, keeping `User`, `UserRepository` and `UserService` reduced to the new columns; add the shared Testcontainers Postgres; proven by `LedgerApplicationTest` (Flyway runs, entities validate, context starts)
-- [ ] 1.5 Make `mvnw` executable in git and add a GitHub Actions workflow running `./mvnw -B verify`; verify the run passes once the branch is pushed
+- [x] 1.5 Make `mvnw` executable in git and add a GitHub Actions workflow running `./mvnw -B verify`; verify the run passes once the branch is pushed
 
 ## 2. Users and login
 
@@ -35,8 +35,8 @@ Order follows section 11 of `docs/ledger-service-brief.md`. Behavior: `specs/`. 
 ## 4. First run against Aiven
 
 - [x] 4.1 Add the `aiven` profile, `.env.example`, `.env` and `ca.pem` in `.gitignore`, and `scripts/live.ps1` adapted from the parser; verify `git check-ignore .env ca.pem` lists both and the script prints nothing from `.env`
-- [ ] 4.2 With the owner, create the Aiven Postgres database and the read-only Kafka user, then run `.\scripts\live.ps1 app`; verify one row or statement for each distinct `dedupeKey` on the topic and an empty `ingestion_failure`
-- [ ] 4.3 Consume the topic a second time from the earliest offset; verify the row counts do not change
+- [x] 4.2 With the owner, create the Aiven Postgres database and the read-only Kafka user, then run `.\scripts\live.ps1 app`; verify one row or statement for each distinct `dedupeKey` on the topic and an empty `ingestion_failure`
+- [x] 4.3 Consume the topic a second time from the earliest offset; verify the row counts do not change
 
 ## 5. Transaction, category and account APIs
 
@@ -79,6 +79,28 @@ Order follows section 11 of `docs/ledger-service-brief.md`. Behavior: `specs/`. 
 - [x] 9.3 Write the README (variables, making the password hash, local run, tests, Aiven rights, adding a user and mailbox, deleting a user, cron job at minutes 10 and 15, known limits); verify the documented commands run as written
 - [ ] 9.4 Deploy with the owner and add the cron-job.org ping; verify the deployed API answers 401 without login and health without login
 
-## 10. Final check
+## 10. Errors a UI can act on
 
-- [ ] 10.1 Verify the brief's "Done" list on the deployed service: all tests pass, one row per retained `dedupeKey`, a replay adds nothing, `ingestion_failure` is empty, `IsolationTest` passes, and requests without login are rejected
+- [x] 10.1 Add `ErrorCode`, `ApiException` and `Problems`; use them in `ApiExceptionHandler`, the security entry point and the access-denied handler; replace `NotFoundException`, `ConflictException` and `ResponseStatusException`; proven by `ApiErrorTest` (every code in design.md except the 5xx ones appears with its status, `detail` and `instance`) and `IsolationTest` (foreign and missing rows give the same answer)
+- [x] 10.2 Name the field in every 400: body validation, wrong type, unknown enum value, list element, missing or invalid parameter, unreadable JSON; proven by `ApiErrorTest` (`errors` holds the right names and never the value sent)
+- [x] 10.3 Map violated unique names to `NAME_TAKEN` and every other constraint to `CONFLICT`; proven by `ApiErrorTest` (friend and category, add and rename; no constraint name in the answer)
+- [x] 10.4 Separate `LOGIN_REQUIRED` from `LOGIN_FAILED` and change the challenge to `xBasic`; proven by `SecurityTest` (unknown email, wrong password and inactive user give identical answers apart from the request id)
+- [x] 10.5 Move the outage check to `common/DatabaseErrors`, answer 503 with `Retry-After`, also when the outage hits the login, and set the connection timeout to 10 s; proven by `OutageTest` (paused database gives 503 and not 401 or 500, then 200 after it returns) and `KafkaIngestTest` (still green)
+- [x] 10.6 Answer errors outside the controllers in the same format; proven by `ApiErrorTest` (unknown path, wrong method, wrong media type, request sent to `/error`)
+
+## 11. Request ids and logs
+
+- [x] 11.1 Add `RequestLogFilter` before the security filters, with the id in the MDC, the response header, the problem body and every log line; proven by `RequestLogTest` (id sent, id missing, unsafe id replaced and not logged, MDC empty afterwards)
+- [x] 11.2 Log one line for each request; proven by `RequestLogTest` (route pattern, status, code, user id; 401 covered; no query string or path of an unknown route; health not at `INFO`)
+- [x] 11.3 Log the outcome of each event, failed logins, changes to users and mailboxes, the settings at the start, and the own-code location of unexpected errors; proven by `KafkaIngestTest` (stored and already stored) and `RequestLogTest` (the others)
+- [x] 11.4 Extend the privacy check to the new lines; proven by `RequestLogTest` and `KafkaIngestTest` (no name, email, VPA, digits, note, payload, password or `Authorization` value, also for 400, 409, 500 and a failed login)
+
+## 12. Ready for the Next.js UI
+
+- [x] 12.1 Extend CORS with the request id header, the exposed headers and the one-hour preflight; proven by `SecurityTest` (preflight; 401 and 409 answers carry the CORS headers; another origin gets none)
+- [x] 12.2 Add "Call it from Next.js" to the README: calls from the Next.js server, where to keep the login, the error format with all codes, page format, money strings, `version`, `X-Request-Id`, the timeout for a sleeping service, and `APP_CORS_ORIGIN` for local and deployed use; add the local origin to `.env.example`; verify the example request runs as written with Node against the local service
+- [x] 12.3 Run the whole flow over real HTTP from a small throwaway Node script (login, list, review, stale version, split, summary, wrong password); verify each answer matches the README
+
+## 13. Final check
+
+- [ ] 13.1 Verify the brief's "Done" list on the deployed service: all tests pass, one row per retained `dedupeKey`, a replay adds nothing, `ingestion_failure` is empty, `IsolationTest` passes, and requests without login are rejected with code `LOGIN_REQUIRED`

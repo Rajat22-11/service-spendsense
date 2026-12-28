@@ -8,12 +8,12 @@ See proposal.md for the motivation and `docs/ledger-service-brief.md` for the so
 - The parser runs Spring Boot 4.1.0, Java 21, Jackson 3 and Spring Kafka 4.1. Its Kafka block, error handler and `scripts/live.ps1` are the models to copy.
 - The parser names the same card differently by event: refunds carry product `PIXEL` with `last4`; bill payments and statements carry `Pixel Play` without `last4`.
 - UPI alerts can carry masked VPAs such as `****0000@okbank`.
-- `spendsense.transactions` has 2 partitions, is keyed by account, and keeps events for about 3 days.
+- `spendsense.transactions` has 2 partitions, is keyed by account, and keeps events for 3 days (`retention.ms`, checked on Aiven, 2026-12-28).
 
 ```text
 [spendsense.transactions] -> ingest -> services -> Postgres
                                           ^
-                        UI (later) -> REST API (Basic auth, scoped to the user)
+                        Next.js UI -> REST API (Basic auth, scoped to the user)
 ```
 
 ## Goals / Non-Goals
@@ -40,6 +40,15 @@ Decided with the project owner on 2026-12-27:
 | Must kind agree with direction? | Yes: `EXPENSE` needs `DEBIT`; `INCOME` and `REFUND` need `CREDIT`; `TRANSFER` allows both |
 | Masked VPAs in category matching | Never matched; the name is tried instead |
 
+Added on 2026-12-27, when the owner decided to use the service through a Next.js UI:
+
+| Point | Reading |
+|---|---|
+| Login from the UI | Stays HTTP Basic, as in the brief. The Next.js server calls the API and keeps the login in an encrypted `httpOnly` cookie, so browser scripts never see the password. Direct browser calls from `APP_CORS_ORIGIN` also work |
+| More than one origin | One, as in the brief. Local development sets `APP_CORS_ORIGIN=http://localhost:3000` in `.env` |
+| API description | A table in the README. No OpenAPI library, because it would be a new dependency |
+| Log format | `key=value` lines, as now. No log service |
+
 Assumed where the brief is silent or disagrees with itself. Change them here before applying:
 
 | Point | Reading |
@@ -60,10 +69,11 @@ Assumed where the brief is silent or disagrees with itself. Change them here bef
 ### Packages (`com.spendsense.ledger`)
 
 ```text
-config/       SecurityConfig, KafkaConfig, JsonConfig, AppProperties, OwnerBootstrap
+config/       SecurityConfig, KafkaConfig, JsonConfig, AppProperties, OwnerBootstrap, RequestLogFilter
 user/         User, Mailbox, repos, UserService, AuthController, MeController, UserController (admin),
               MailboxController, CurrentUser
-common/       ApiExceptionHandler (ProblemDetail), NotFoundException, ConflictException
+common/       ApiExceptionHandler, ErrorCode, ApiException, Problems, DatabaseErrors,
+              FallbackErrorController
 ingest/       EventListener, LedgerEvent (records), EventImporter, IngestionFailure + repo + controller
 transaction/  Transaction, TransactionRepository, TransactionService, TransactionController, DTOs
 account/      Account, repo, service, controller
@@ -290,10 +300,12 @@ Alternative considered: a typed Kafka deserializer, as in the parser. Rejected b
 - Stateless HTTP Basic with `DaoAuthenticationProvider` and the delegating encoder (`{bcrypt}...`). Emails are trimmed and stored as typed; lookups use `lower(email)`.
 - `CurrentUser` reads the id from the authenticated principal. No controller accepts a user id outside `/api/admin/**`.
 - CSRF protection is off: there are no cookies, and changes need a JSON body or a method that forces a preflight request.
-- 401 and 403 are written as `ProblemDetail` by the security entry point and access-denied handler, because they do not pass through `ApiExceptionHandler`.
+- 401 and 403 are written by the security entry point and access-denied handler, because they do not pass through `ApiExceptionHandler`. Both use `Problems`, so the format is the same.
+- The entry point also receives `InternalAuthenticationServiceException` when the user cannot be loaded. It answers 503 then. Before, a database outage looked like a wrong password.
+- The 401 challenge uses the scheme `xBasic`, not `Basic`, because `Basic` makes browsers open their own login dialog. Clients that send the header unasked, such as `fetch` and `curl -u`, are not affected.
 - `AuthController` exists only when sign-up is on. A check inside it would run after validation, so an invalid body would get 400 and reveal the endpoint.
 - BCrypt accepts at most 72 bytes, so longer passwords are rejected with 400.
-- Logging: only error types, ids, topic, partition and offset. Hibernate's SQL error logger is turned off and the JDBC setting `logServerErrorDetail=false` is applied, because Postgres puts the offending values into constraint messages. `toString` on event and failure types holds no content.
+- Logging: only error types, codes, route patterns, ids, topic, partition and offset. Hibernate's SQL error logger is turned off and the JDBC setting `logServerErrorDetail=false` is applied, because Postgres puts the offending values into constraint messages. `toString` on event and failure types holds no content.
 
 ### Consistency of amounts
 
@@ -303,7 +315,7 @@ Every change to a split, a linked settlement, or the amount, kind or direction o
 
 ### API
 
-JSON. Money as strings. Errors as `ProblemDetail` (400, 401, 403, 404, 409). Lists take `page` and `size` (default 20, at most 100) and are newest first, by date where there is one and otherwise by id.
+JSON. Money as strings. Errors as described under "Errors". Lists take `page` and `size` (default 20, at most 100) and are newest first, by date where there is one and otherwise by id.
 
 | Method and path | Use |
 |---|---|
@@ -330,6 +342,56 @@ JSON. Money as strings. Errors as `ProblemDetail` (400, 401, 403, 404, 409). Lis
 
 `JsonConfig` writes every `BigDecimal` as a string with 2 decimals. Summary figures, balances and history are computed in SQL, not by loading rows. Settlement sums are aggregated per row before joining, so a row linked to two friends is not counted twice.
 
+### Errors
+
+`ApiException` holds an `ErrorCode` and replaces `NotFoundException`, `ConflictException` and the uses of `ResponseStatusException`. `ErrorCode` is an enum with the HTTP status and the default `detail`. `Problems` builds every `ProblemDetail`, including `code` and `requestId`.
+
+```json
+{
+  "status": 409, "title": "Conflict", "code": "STALE_VERSION",
+  "detail": "Changed since it was loaded; load it again",
+  "instance": "/api/transactions/12", "requestId": "0b6c1c1e-6f0e-4d8e-9a53-0c3c5a1f2b77"
+}
+```
+
+| Status | Codes |
+|---|---|
+| 400 | `VALIDATION_FAILED`, `INVALID_PARAMETER` (both with `errors`), `MALFORMED_BODY`, `BAD_REQUEST` (refused by the server or framework before it was read), `KIND_DIRECTION_MISMATCH`, `INVALID_STATUS`, `DUPLICATE_SHARE`, `WRONG_CURRENT_PASSWORD`, `INVALID_PASSWORD` |
+| 401 | `LOGIN_REQUIRED` (no credentials), `LOGIN_FAILED` (unknown email, wrong password or inactive user) |
+| 403 | `FORBIDDEN` |
+| 404 | `NOT_FOUND` |
+| 405, 406, 415 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` |
+| 409 | `STALE_VERSION`, `NAME_TAKEN`, `EMAIL_TAKEN`, `MAILBOX_TAKEN`, `BANK_FACT_READ_ONLY`, `BANK_ROW_NOT_DELETABLE`, `ROW_IS_SPLIT`, `ROW_HAS_REPAYMENTS`, `NOT_AN_EXPENSE`, `SHARES_EXCEED_AMOUNT`, `NOT_A_CREDIT`, `REPAYMENT_EXISTS`, `REPAYMENTS_EXCEED_AMOUNT`, `EVENT_STILL_REJECTED`, `CONFLICT` (any other constraint) |
+| 500 | `UNEXPECTED_ERROR` |
+| 503 | `SERVICE_UNAVAILABLE`, with `Retry-After: 10` |
+
+- A wrong current password stays 400: the login itself is valid, and a 401 would make the UI log the user out.
+- `NAME_TAKEN` is found from the name of the violated constraint. The constraint name itself is not sent. `EMAIL_TAKEN` and `MAILBOX_TAKEN` are normally found by a check, and by the constraint when two requests race.
+- Field errors of unreadable JSON come from the path in the Jackson exception. Its message is not used, because it repeats the value.
+- "Database unavailable" is the check `KafkaConfig` already has, moved to `common/DatabaseErrors` so that the API and the listener agree. A stale version is also a transient exception in Spring, so it is handled first.
+- Hikari `connection-timeout` drops from 30 s to 10 s, so that the UI gets the 503 in time. The listener retries without limit either way.
+- Errors that reach `/error` are written by `FallbackErrorController` through `Problems`. `RequestLogFilter` answers exceptions that leave the filter chain, because the container would log their messages.
+- A refused CORS origin is answered by Spring: 403 with a plain text body, which no browser script can read.
+
+### Browser access
+
+CORS allows the headers `Authorization`, `Content-Type` and `X-Request-Id`, exposes `X-Request-Id` and `Retry-After`, and lets preflight answers be cached for an hour. Cookies are not allowed.
+
+### Request ids and logs
+
+`RequestLogFilter` runs before the security filters, so that rejected logins are covered too. It takes or makes the id, puts it into the MDC and the response header, and logs one line at the end:
+
+```text
+request method=PATCH route=/api/transactions/{id} status=409 code=STALE_VERSION ms=38 userId=1
+```
+
+- The id appears on every line through `logging.pattern.correlation`. The MDC is cleared after each request.
+- The route is the matched pattern, never the path. The query string is left out.
+- Level: `INFO`, and `ERROR` for 500 and 503. `/actuator/health` is `DEBUG`, because Render calls it all the time.
+- An unexpected error is logged with the types of the exception and its root cause, and the first stack frame inside `com.spendsense.ledger`. Messages are never logged.
+- `EventImporter` logs `event outcome=STORED|DUPLICATE type=... topic=... partition=... offset=...` at `INFO`, after the commit. Failures keep their warning.
+- `UserService` logs creation, activation, password change and deletion of users and mapping of mailboxes, with ids only.
+
 ### Configuration
 
 One `application.yml`. Zone `Asia/Kolkata`, Hikari maximum pool size 5, `open-in-view: false`, health without details.
@@ -349,11 +411,11 @@ Defaults exist only for local values that are not secrets.
 
 ### Tests
 
-Testcontainers Postgres (`testcontainers-postgresql`, `spring-boot-testcontainers`) with Flyway on, one container shared by all test classes. No H2. All data is fake. The test classes are the eight in section 10 of the brief, plus `LedgerApplicationTest` (the context starts and the entities match the schema) and `SignUpTest` (sign-up turned on, which needs its own context). Surefire runs two forks, each with its own database.
+Testcontainers Postgres (`testcontainers-postgresql`, `spring-boot-testcontainers`) with Flyway on, one container shared by all test classes. No H2. All data is fake. The test classes are the eight in section 10 of the brief, plus `LedgerApplicationTest` (the context starts and the entities match the schema), `SignUpTest` (sign-up turned on, which needs its own context), `ApiErrorTest` (format, codes and fields of errors), `OutageTest` (503 while the database is paused) and `RequestLogTest` (request ids and log lines). Surefire runs two forks, each with its own database.
 
 ## Risks / Trade-offs
 
-- [Events expire about 3 days after publishing] → Ingestion runs against Aiven right after it is built. Older mails need a resend by the fetcher.
+- [Events expire 3 days after publishing] → Ingestion runs against Aiven right after it is built. Older mails need a resend by the fetcher.
 - [Render's free service sleeps and then consumes nothing] → cron-job.org ping a few minutes after the parser's, minutes 10 and 15.
 - [A database outage stops ingestion for that partition] → Intended: order is kept and nothing is lost, as long as it is shorter than the topic's retention.
 - [Failure payloads hold bank data and are visible to admins] → Needed for retry. They are deleted on success, on dismissal and with their owner. A failure without a readable mailbox id cannot be tied to a user and must be dismissed by hand.
@@ -361,6 +423,9 @@ Testcontainers Postgres (`testcontainers-postgresql`, `spring-boot-testcontainer
 - [Two users forward into one mailbox] → Their events cannot be told apart. Documented as not supported.
 - [Matching by name can suggest a wrong category] → The row stays `NEW`, so the user sees it in review.
 - [Refunding a split expense does not reduce friends' shares] → Known limit; the split is edited by hand.
+- [The first request after a pause waits for Render to start the service, about a minute or more] → The UI needs a long timeout and a "waking up" message for that request. The README says so.
+- [A UI may start to depend on `detail`] → Only `code` is promised to stay the same.
+- [A URL the web server cannot parse, such as `/api/%zz`, gets Tomcat's own HTML 400 and never reaches the application] → No UI builds such a URL. Left as it is.
 - [HTTP Basic sends the password with each request] → HTTPS only, and to be replaced before going public.
 
 ## Migration Plan

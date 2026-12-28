@@ -1,8 +1,8 @@
 package com.spendsense.ledger.statement;
 
+import com.spendsense.ledger.common.Pages;
 import com.spendsense.ledger.user.CurrentUser;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +34,6 @@ public class CardStatementController {
     @GetMapping
     Page<StatementResponse> list(@AuthenticationPrincipal CurrentUser user, Pageable page) {
         return statements.findByUserIdOrderByPeriodDescIdDesc(user.id(),
-                PageRequest.of(page.getPageNumber(), page.getPageSize())).map(StatementResponse::from);
+                Pages.of(page)).map(StatementResponse::from);
     }
 }

@@ -1,0 +1,27 @@
+{
+  "accounts": {"HDFC": 1, "BOB": 2, "CASH": 3},
+  "transferPhrases": ["Transfer", "Converted To Cash", "Converted To Online", "Sent to bob", "Cash To Online"],
+  "categories": {
+    "Food and Dining": {"EXPENSE": "Food & Dining"},
+    "Bills And Utilities": {"EXPENSE": "Utilities"},
+    "Groceries": {"EXPENSE": "Groceries"},
+    "Shopping": {"EXPENSE": "Shopping"},
+    "Clothing": {"EXPENSE": "Shopping"},
+    "Electronics": {"EXPENSE": "Shopping"},
+    "Entertainment": {"EXPENSE": "Entertainment"},
+    "Education": {"EXPENSE": "Education"},
+    "Stationery": {"EXPENSE": "Education"},
+    "Health": {"EXPENSE": "Healthcare"},
+    "Fitness": {"EXPENSE": "Healthcare"},
+    "Beauty": {"EXPENSE": "Personal Care"},
+    "Laundry": {"EXPENSE": "Personal Care"},
+    "Travel": {"EXPENSE": "Travel"},
+    "Vacation": {"EXPENSE": "Travel"},
+    "Gifts And Donations": {"EXPENSE": "Donations & Charity", "INCOME": "Gifts Received"},
+    "Pocket Money": {"INCOME": "Other Income"},
+    "Misc": {"EXPENSE": "Other Expenses", "INCOME": "Other Income"},
+    "Investment": {},
+    "Return": {},
+    "Due": {}
+  }
+}

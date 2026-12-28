@@ -100,6 +100,7 @@ class EventImporterTest extends IntegrationTest {
     @CsvSource(nullValues = "null", value = {
             "eventType,OTHER", "eventType,null", "dedupeKey,null", "dedupeKey,' '",
             "source.mailboxId,null", "account.bank,null", "account.instrument,null", "account.instrument,WALLET",
+            "account.instrument,CASH",
             "transaction.direction,null", "transaction.direction,CREDIT", "transaction.nature,null",
             "transaction.nature,GIFT", "transaction.nature,INFO", "transaction.channel,null",
             "transaction.transactionDate,null", "transaction.transactionDate,2026-02-30",

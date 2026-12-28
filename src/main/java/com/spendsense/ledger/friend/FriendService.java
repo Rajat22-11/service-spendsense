@@ -1,7 +1,8 @@
 package com.spendsense.ledger.friend;
 
-import com.spendsense.ledger.common.ConflictException;
-import com.spendsense.ledger.common.NotFoundException;
+import com.spendsense.ledger.common.ApiException;
+import com.spendsense.ledger.common.ErrorCode;
+import com.spendsense.ledger.common.Money;
 import com.spendsense.ledger.transaction.Direction;
 import com.spendsense.ledger.transaction.Kind;
 import com.spendsense.ledger.transaction.Transaction;
@@ -9,11 +10,9 @@ import com.spendsense.ledger.transaction.TransactionRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -79,7 +78,7 @@ public class FriendService {
     /** Null leaves a value as it is. */
     @Transactional
     public FriendResponse change(Long userId, Long id, String name, Boolean active) {
-        Friend friend = friends.findByIdAndUserId(id, userId).orElseThrow(NotFoundException::new);
+        Friend friend = friends.findByIdAndUserId(id, userId).orElseThrow(ApiException::notFound);
         if (name != null) {
             friend.rename(name.strip());
         }
@@ -107,18 +106,18 @@ public class FriendService {
     public void replaceSplits(Long userId, Long txnId, List<Share> shares) {
         Set<Long> friendIds = shares.stream().map(Share::friendId).collect(Collectors.toSet());
         if (friendIds.size() < shares.size()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each friend can have one share");
+            throw new ApiException(ErrorCode.DUPLICATE_SHARE);
         }
         Transaction row = lock(userId, txnId);
         if (friends.countByUserIdAndIdIn(userId, friendIds) < friendIds.size()) {
-            throw new NotFoundException();
+            throw ApiException.notFound();
         }
         if (row.getKind() != Kind.EXPENSE) {
-            throw new ConflictException("Only an expense can be split");
+            throw new ApiException(ErrorCode.NOT_AN_EXPENSE);
         }
-        BigDecimal sum = shares.stream().map(Share::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal sum = Money.sum(shares.stream().map(Share::amount));
         if (sum.compareTo(row.getAmount()) > 0) {
-            throw new ConflictException("The shares are more than the amount");
+            throw new ApiException(ErrorCode.SHARES_EXCEED_AMOUNT);
         }
         splits.deleteSharesOf(userId, txnId);
         splits.saveAll(shares.stream()
@@ -136,32 +135,32 @@ public class FriendService {
 
     @Transactional
     public void undoSettlement(Long userId, Long id) {
-        settlements.delete(settlements.findByIdAndUserId(id, userId).orElseThrow(NotFoundException::new));
+        settlements.delete(settlements.findByIdAndUserId(id, userId).orElseThrow(ApiException::notFound));
     }
 
     private void link(Long userId, Repayment repayment) {
         Transaction row = lock(userId, repayment.txnId());
         if (row.getDirection() != Direction.CREDIT) {
-            throw new ConflictException("A repayment can only be linked to a credit");
+            throw new ApiException(ErrorCode.NOT_A_CREDIT);
         }
         List<Settlement> linked = settlements.findByUserIdAndTxnId(userId, row.getId());
         if (linked.stream().anyMatch(other -> other.getFriendId().equals(repayment.friendId()))) {
-            throw new ConflictException("This friend is already linked to the row");
+            throw new ApiException(ErrorCode.REPAYMENT_EXISTS);
         }
-        BigDecimal sum = linked.stream().map(Settlement::getAmount).reduce(repayment.amount(), BigDecimal::add);
+        BigDecimal sum = Money.sum(linked.stream().map(Settlement::getAmount)).add(repayment.amount());
         if (sum.compareTo(row.getAmount()) > 0) {
-            throw new ConflictException("The linked repayments are more than the amount");
+            throw new ApiException(ErrorCode.REPAYMENTS_EXCEED_AMOUNT);
         }
         row.markReviewed();
     }
 
     private Transaction lock(Long userId, Long txnId) {
-        return transactions.lockByIdAndUserId(txnId, userId).orElseThrow(NotFoundException::new);
+        return transactions.lockByIdAndUserId(txnId, userId).orElseThrow(ApiException::notFound);
     }
 
     private void requireFriend(Long userId, Long friendId) {
         if (!friends.existsByIdAndUserId(friendId, userId)) {
-            throw new NotFoundException();
+            throw ApiException.notFound();
         }
     }
 

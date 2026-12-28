@@ -209,6 +209,86 @@ class TransactionApiTest extends IntegrationTest {
         assertThat(get(asha, "/api/accounts").content().get(0).get("name").asString()).isEqualTo("Salary");
     }
 
+    @Test
+    void createsAccounts() {
+        String cash = """
+                {"bank": "CASH", "instrument": "CASH", "name": "Wallet"}""";
+        Reply created = post(asha, "/api/accounts", cash);
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.text("balance")).isEqualTo("0.00");
+        assertThat(created.body().get("last4").isNull()).isTrue();
+        assertThat(post(asha, "/api/accounts", cash).status()).isEqualTo(409);
+        String row = CASH.stripTrailing().replaceAll("}$", ", \"accountId\": " + created.id() + "}");
+        assertThat(post(asha, "/api/transactions", row).status()).isEqualTo(201);
+
+        assertThat(post(asha, "/api/accounts", """
+                {"bank": "BOB", "instrument": "BANK_ACCOUNT", "name": "BOB"}""").body().get("errors").has("last4"))
+                .isTrue();
+        assertThat(post(asha, "/api/accounts", cash.replace("\"name\"", "\"last4\": \"1111\", \"name\""))
+                .status()).isEqualTo(400);
+        assertThat(post(asha, "/api/accounts", """
+                {"bank": "BOB", "instrument": "BANK_ACCOUNT", "last4": "12", "name": "BOB"}""").status())
+                .isEqualTo(400);
+        assertThat(count("account")).isOne();
+    }
+
+    @Test
+    void anEventUsesAnAccountCreatedByTheUser() {
+        String bank = """
+                {"bank": "HDFC", "instrument": "BANK_ACCOUNT", "last4": "5678", "name": "Salary"}""";
+        long account = post(asha, "/api/accounts", bank).id();
+        assertThat(post(asha, "/api/accounts", bank).status()).isEqualTo(409);
+        store(debit("asha", "k1"));
+        assertThat(count("account")).isOne();
+        assertThat(ids("?accountId=" + account)).containsExactly(id("k1"));
+    }
+
+    @Test
+    void showsTheBalanceOfAnAccount() {
+        long account = post(asha, "/api/accounts", """
+                {"bank": "BOB", "instrument": "BANK_ACCOUNT", "last4": "1111", "name": "BOB",
+                 "openingBalance": "1000", "openingDate": "2026-12-01"}""").id();
+        manual(account, "EXPENSE", "DEBIT", "300", "2026-12-02");
+        manual(account, "INCOME", "CREDIT", "50", "2026-12-01");
+        manual(account, "EXPENSE", "DEBIT", "999", "2026-11-30");
+        long ignored = manual(account, "EXPENSE", "DEBIT", "5", "2026-12-03");
+        assertThat(change(ignored, "\"status\": \"IGNORED\"").status()).isEqualTo(200);
+        assertThat(balanceOf(account).asString()).isEqualTo("750.00");
+
+        manual(account, "TRANSFER", "DEBIT", "100", "2026-12-04");
+        manual(account, "INVESTMENT", "DEBIT", "50", "2026-12-04");
+        assertThat(balanceOf(account).asString()).isEqualTo("600.00");
+
+        Reply changed = patch(asha, "/api/accounts/" + account, "{\"openingBalance\": \"-10\"}");
+        assertThat(changed.text("balance")).isEqualTo("-410.00");
+        assertThat(changed.text("name")).isEqualTo("BOB");
+
+        store(TestEvents.card(debit("asha", "card"), "1234", "PIXEL"));
+        long card = jdbc.sql("select id from account where last4 = '1234'").query(Long.class).single();
+        assertThat(balanceOf(card).isNull()).isTrue();
+    }
+
+    @Test
+    void recordsInvestments() {
+        store(debit("asha", "k1"));
+        store(credit("asha", "k2"));
+        assertThat(change(id("k1"), "\"kind\": \"INVESTMENT\"").text("kind")).isEqualTo("INVESTMENT");
+        assertThat(change(id("k2"), "\"kind\": \"INVESTMENT\"").text("kind")).isEqualTo("INVESTMENT");
+    }
+
+    private long manual(long account, String kind, String direction, String amount, String date) {
+        Reply reply = post(asha, "/api/transactions", """
+                {"kind": "%s", "direction": "%s", "amount": "%s", "txnDate": "%s", "accountId": %d}"""
+                .formatted(kind, direction, amount, date, account));
+        assertThat(reply.status()).isEqualTo(201);
+        return reply.id();
+    }
+
+    private JsonNode balanceOf(long account) {
+        return get(asha, "/api/accounts").content().valueStream()
+                .filter(node -> node.get("id").asLong() == account).findFirst().orElseThrow().get("balance");
+    }
+
     private Reply change(long id, String fields) {
         return patch(asha, "/api/transactions/" + id, "{\"version\": 0, " + fields + "}");
     }

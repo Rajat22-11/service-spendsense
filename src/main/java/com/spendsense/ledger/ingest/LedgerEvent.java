@@ -140,6 +140,9 @@ record LedgerEvent(
         require(account, "account");
         require(account.bank(), "account.bank");
         require(account.instrument(), "account.instrument");
+        if (account.instrument() == Instrument.CASH) {
+            throw RejectedEventException.invalid("account.instrument cannot be CASH");
+        }
         switch (eventType) {
             case TRANSACTION -> validateTransaction();
             case CARD_STATEMENT -> validateStatement();

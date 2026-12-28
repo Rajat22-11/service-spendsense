@@ -1,8 +1,8 @@
 package com.spendsense.ledger.ingest;
 
-import com.spendsense.ledger.common.NotFoundException;
+import com.spendsense.ledger.common.ApiException;
+import com.spendsense.ledger.common.Pages;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -40,14 +40,13 @@ public class IngestionFailureController {
 
     @GetMapping
     Page<FailureResponse> list(Pageable page) {
-        return failures.findAll(PageRequest.of(page.getPageNumber(), page.getPageSize(),
-                Sort.by("id").descending())).map(FailureResponse::from);
+        return failures.findAll(Pages.of(page, Sort.by("id").descending())).map(FailureResponse::from);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void dismiss(@PathVariable Long id) {
-        failures.delete(failures.findById(id).orElseThrow(NotFoundException::new));
+        failures.delete(failures.findById(id).orElseThrow(ApiException::notFound));
     }
 
     @PostMapping("/{id}/retry")

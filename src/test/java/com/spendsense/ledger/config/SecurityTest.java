@@ -5,9 +5,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 class SecurityTest extends IntegrationTest {
 
@@ -19,14 +24,27 @@ class SecurityTest extends IntegrationTest {
         assertThat(reply.raw().getContentType()).isEqualTo("application/problem+json");
         assertThat(reply.body().get("status").asInt()).isEqualTo(401);
         assertThat(reply.text("instance")).isEqualTo("/api/me");
+        assertThat(reply.text("code")).isEqualTo("LOGIN_REQUIRED");
+        // Browsers open their own dialog for "Basic".
+        assertThat(reply.raw().getHeader("WWW-Authenticate")).isEqualTo("xBasic realm=\"ledger\"");
         assertThat(get(null, "/api/unknown").status()).isEqualTo(401);
     }
 
     @Test
-    void rejectsAWrongPasswordAndAnUnknownEmail() {
+    void theImportAndNewAccountsNeedALogin() {
+        assertThat(post(null, "/api/transactions/import", "{\"rows\": []}").status()).isEqualTo(401);
+        assertThat(post(null, "/api/accounts", "{}").status()).isEqualTo(401);
+    }
+
+    @Test
+    void everyFailedLoginGetsTheSameAnswer() {
         user("asha");
-        assertThat(call("asha@example.test", "wrong", HttpMethod.GET, "/api/me", null).status()).isEqualTo(401);
-        assertThat(call("nobody@example.test", PASSWORD, HttpMethod.GET, "/api/me", null).status()).isEqualTo(401);
+        user("inactive");
+        jdbc.sql("update users set active = false where email = 'inactive@example.test'").update();
+        String expected = failedLogin("asha@example.test", "wrong");
+        assertThat(expected).contains("LOGIN_FAILED");
+        assertThat(failedLogin("nobody@example.test", PASSWORD)).isEqualTo(expected);
+        assertThat(failedLogin("inactive@example.test", PASSWORD)).isEqualTo(expected);
     }
 
     @Test
@@ -74,10 +92,28 @@ class SecurityTest extends IntegrationTest {
         MockHttpServletResponse allowed = preflight(ORIGIN);
         assertThat(allowed.getStatus()).isEqualTo(200);
         assertThat(allowed.getHeader("Access-Control-Allow-Origin")).isEqualTo(ORIGIN);
+        assertThat(allowed.getHeader("Access-Control-Allow-Headers")).isEqualTo("authorization, x-request-id");
+        assertThat(allowed.getHeader("Access-Control-Allow-Credentials")).isNull();
+        assertThat(allowed.getHeader("Access-Control-Max-Age")).isEqualTo("3600");
 
         MockHttpServletResponse other = preflight("https://other.example.test");
         assertThat(other.getStatus()).isEqualTo(403);
         assertThat(other.getHeader("Access-Control-Allow-Origin")).isNull();
+    }
+
+    @Test
+    void theUiCanReadErrors() throws Exception {
+        TestUser asha = user("asha");
+        long id = post(asha, "/api/transactions", "{\"kind\": \"EXPENSE\", \"direction\": \"DEBIT\", "
+                + "\"amount\": \"5\", \"txnDate\": \"2026-12-05\"}").id();
+        var stale = request(HttpMethod.PATCH, "/api/transactions/" + id).with(httpBasic(asha.email(), PASSWORD))
+                .contentType("application/json").content("{\"version\": 9}");
+        for (var request : List.of(MockMvcRequestBuilders.get("/api/me"), stale)) {
+            MockHttpServletResponse response = mvc.perform(request.header("Origin", ORIGIN)).andReturn().getResponse();
+            assertThat(response.getStatus()).isIn(401, 409);
+            assertThat(response.getHeader("Access-Control-Allow-Origin")).isEqualTo(ORIGIN);
+            assertThat(response.getHeader("Access-Control-Expose-Headers")).contains("X-Request-Id", "Retry-After");
+        }
     }
 
     @Test
@@ -152,9 +188,17 @@ class SecurityTest extends IntegrationTest {
         assertThat(patch(admin, "/api/admin/users/" + asha.id(), "{}").status()).isEqualTo(400);
     }
 
+    /** The answer without its id, which differs each time. */
+    private String failedLogin(String email, String password) {
+        Reply reply = call(email, password, HttpMethod.GET, "/api/me", null);
+        assertThat(reply.status()).isEqualTo(401);
+        return reply.raw().getHeader("WWW-Authenticate")
+                + reply.body().toString().replace(reply.text("requestId"), "");
+    }
+
     private MockHttpServletResponse preflight(String origin) throws Exception {
         return mvc.perform(options("/api/me").header("Origin", origin)
                 .header("Access-Control-Request-Method", "PATCH")
-                .header("Access-Control-Request-Headers", "authorization")).andReturn().getResponse();
+                .header("Access-Control-Request-Headers", "authorization, x-request-id")).andReturn().getResponse();
     }
 }

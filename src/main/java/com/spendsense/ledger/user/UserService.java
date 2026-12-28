@@ -2,25 +2,28 @@ package com.spendsense.ledger.user;
 
 import com.spendsense.ledger.category.Category;
 import com.spendsense.ledger.category.CategoryRepository;
-import com.spendsense.ledger.common.ConflictException;
-import com.spendsense.ledger.common.NotFoundException;
+import com.spendsense.ledger.common.ApiException;
+import com.spendsense.ledger.common.ErrorCode;
+import com.spendsense.ledger.common.Pages;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 
 @Service
 public class UserService {
 
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
     /** BCrypt ignores or rejects anything beyond this. */
     private static final int MAX_PASSWORD_BYTES = 72;
+    private static final Sort NEWEST_FIRST = Sort.by("id").descending();
 
     private final UserRepository users;
     private final MailboxRepository mailboxes;
@@ -58,9 +61,10 @@ public class UserService {
     public void changePassword(Long userId, String currentPassword, String newPassword) {
         User user = find(userId);
         if (!encoder.matches(currentPassword, user.getPasswordHash())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is wrong");
+            throw new ApiException(ErrorCode.WRONG_CURRENT_PASSWORD);
         }
         user.changePasswordHash(hash(newPassword));
+        log.info("password changed id={}", userId);
     }
 
     /** Failures are not linked to a user, so they go first, while the mailboxes still tell whose they are. */
@@ -68,21 +72,23 @@ public class UserService {
     public void delete(Long userId) {
         mailboxes.deleteFailuresOfUser(userId);
         users.deleteWithData(userId);
+        log.info("user deleted id={}", userId);
     }
 
     public Page<UserResponse> list(Pageable page) {
-        return users.findAll(newestFirst(page)).map(UserResponse::from);
+        return users.findAll(Pages.of(page, NEWEST_FIRST)).map(UserResponse::from);
     }
 
     @Transactional
     public UserResponse setActive(Long userId, boolean active) {
         User user = find(userId);
         user.setActive(active);
+        log.info("user changed id={} active={}", userId, active);
         return UserResponse.from(user);
     }
 
     public Page<Mailbox> listMailboxes(Pageable page) {
-        return mailboxes.findAll(newestFirst(page));
+        return mailboxes.findAll(Pages.of(page, NEWEST_FIRST));
     }
 
     @Transactional
@@ -90,39 +96,39 @@ public class UserService {
         find(userId);
         String stripped = mailboxId.strip();
         if (mailboxes.findByMailboxId(stripped).isPresent()) {
-            throw new ConflictException("Mailbox is already mapped");
+            throw new ApiException(ErrorCode.MAILBOX_TAKEN);
         }
-        return mailboxes.saveAndFlush(new Mailbox(userId, stripped));
+        Mailbox mailbox = mailboxes.saveAndFlush(new Mailbox(userId, stripped));
+        log.info("mailbox mapped id={} userId={}", mailbox.getId(), userId);
+        return mailbox;
     }
 
     @Transactional
     public void unmapMailbox(Long id) {
-        mailboxes.delete(mailboxes.findById(id).orElseThrow(NotFoundException::new));
-    }
-
-    private static PageRequest newestFirst(Pageable page) {
-        return PageRequest.of(page.getPageNumber(), page.getPageSize(), Sort.by("id").descending());
+        mailboxes.delete(mailboxes.findById(id).orElseThrow(ApiException::notFound));
+        log.info("mailbox unmapped id={}", id);
     }
 
     private User store(String email, String passwordHash, String displayName, Role role) {
         String stripped = email.strip();
         if (users.findByEmail(stripped).isPresent()) {
-            throw new ConflictException("Email is already in use");
+            throw new ApiException(ErrorCode.EMAIL_TAKEN);
         }
         User user = users.saveAndFlush(new User(stripped, passwordHash, displayName.strip(), role));
         categories.saveAll(Category.defaultsFor(user.getId()));
+        log.info("user created id={} role={}", user.getId(), role);
         return user;
     }
 
     private String hash(String password) {
         if (password == null || password.isBlank()
                 || password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must have 1 to 72 bytes");
+            throw new ApiException(ErrorCode.INVALID_PASSWORD);
         }
         return encoder.encode(password);
     }
 
     private User find(Long userId) {
-        return users.findById(userId).orElseThrow(NotFoundException::new);
+        return users.findById(userId).orElseThrow(ApiException::notFound);
     }
 }

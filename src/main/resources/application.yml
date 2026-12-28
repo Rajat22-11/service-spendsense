@@ -3,10 +3,12 @@ spring:
     name: service-spendsense
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger}
-    username: ${DB_USERNAME:ledger}
-    password: ${DB_PASSWORD}
+    username: ${DB_USERNAME:service-spendsense}
+    password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: 5
+      # Milliseconds. A caller waits this long before it hears that the database is unavailable.
+      connection-timeout: 10000
       data-source-properties:
         # Postgres puts the offending values into error details, and those must not reach the log.
         "[logServerErrorDetail]": false
@@ -64,6 +66,9 @@ server:
   port: ${PORT:8080}
 
 logging:
+  pattern:
+    # The request id, or a hyphen outside of requests.
+    correlation: "[%X{requestId:--}] "
   level:
     root: ${LOG_LEVEL:INFO}
     # Prints constraint messages and SQL values. Errors are logged by type instead.

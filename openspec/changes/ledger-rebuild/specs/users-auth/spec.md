@@ -180,28 +180,6 @@ The system SHALL let an admin list mailboxes, map a mailbox id to one user, and 
 - **WHEN** an admin removes a mapping
 - **THEN** stored transactions stay, and later events for that mailbox are saved as `UNKNOWN_MAILBOX` failures
 
-### Requirement: One allowed browser origin
-The system SHALL allow cross-origin requests only from the origin in `APP_CORS_ORIGIN`, and from none when it is not set.
-
-#### Scenario: Configured origin
-- **WHEN** a preflight request comes from the configured origin
-- **THEN** it is allowed without credentials
-
-#### Scenario: Another origin
-- **WHEN** a preflight request comes from any other origin
-- **THEN** it is rejected
-
-### Requirement: Error format
-The system SHALL answer errors as `application/problem+json`: 400 for invalid input, 401, 403, 404, and 409 for a conflict with stored data. An error MUST NOT expose SQL, stack traces or another user's data.
-
-#### Scenario: Invalid input
-- **WHEN** a request body fails validation
-- **THEN** the response is a 400 problem naming the invalid fields
-
-#### Scenario: Missing login
-- **WHEN** a request has no credentials
-- **THEN** the 401 response has the same problem format
-
 ### Requirement: Private data stays out of logs
 The system MUST NOT log names, emails, VPAs, account digits, event payloads or credentials.
 

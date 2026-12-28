@@ -1,5 +1,6 @@
 package com.spendsense.ledger.friend;
 
+import com.spendsense.ledger.common.Money;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,7 +17,7 @@ public interface SplitRepository extends JpaRepository<Split, Long> {
     List<SplitResponse> sharesOf(Long userId, Long txnId);
 
     default BigDecimal sumOf(Long userId, Long txnId) {
-        return sharesOf(userId, txnId).stream().map(SplitResponse::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return Money.sum(sharesOf(userId, txnId).stream().map(SplitResponse::amount));
     }
 
     /** Runs at once, so that the new shares do not meet the old ones in the unique constraint. */

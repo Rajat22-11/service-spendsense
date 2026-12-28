@@ -1,12 +1,12 @@
 package com.spendsense.ledger.category;
 
-import com.spendsense.ledger.common.NotFoundException;
+import com.spendsense.ledger.common.ApiException;
+import com.spendsense.ledger.common.Pages;
 import com.spendsense.ledger.user.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,7 +45,7 @@ public class CategoryController {
     @GetMapping
     Page<CategoryResponse> list(@AuthenticationPrincipal CurrentUser user, Pageable page) {
         return categories.findByUserIdOrderByIdDesc(user.id(),
-                PageRequest.of(page.getPageNumber(), page.getPageSize())).map(CategoryResponse::from);
+                Pages.of(page)).map(CategoryResponse::from);
     }
 
     @PostMapping
@@ -58,7 +58,7 @@ public class CategoryController {
     @PatchMapping("/{id}")
     CategoryResponse rename(@AuthenticationPrincipal CurrentUser user, @PathVariable Long id,
                             @Valid @RequestBody Rename change) {
-        Category category = categories.findByIdAndUserId(id, user.id()).orElseThrow(NotFoundException::new);
+        Category category = categories.findByIdAndUserId(id, user.id()).orElseThrow(ApiException::notFound);
         category.rename(change.name().strip());
         return CategoryResponse.from(categories.save(category));
     }

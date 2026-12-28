@@ -91,6 +91,22 @@ public class Transaction {
         this.note = entry.note();
     }
 
+    /** A row from the user's earlier records. It needs no review. */
+    Transaction(Long userId, ImportRow row) {
+        this.userId = userId;
+        this.source = Source.IMPORT;
+        this.status = Status.REVIEWED;
+        this.dedupeKey = row.dedupeKey();
+        this.accountId = row.accountId();
+        this.categoryId = row.categoryId();
+        this.kind = row.kind();
+        this.direction = row.direction();
+        this.amount = row.amount();
+        this.txnDate = row.txnDate();
+        this.counterpartyName = row.counterpartyName();
+        this.note = row.note();
+    }
+
     /** Applies what the change mentions. The rules are checked by {@link TransactionService}. */
     void apply(TransactionChange change) {
         kind = or(change.kind(), kind);

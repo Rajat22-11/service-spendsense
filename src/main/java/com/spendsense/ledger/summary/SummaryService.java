@@ -18,7 +18,7 @@ public class SummaryService {
      */
     private static final String ROWS = """
             with rows as (
-                select t.kind, t.status, t.category_id, t.amount,
+                select t.kind, t.direction, t.status, t.category_id, t.amount,
                        t.amount - coalesce(s.amount, 0) as own_share,
                        t.amount - coalesce(p.amount, 0) as own_income
                 from txn t
@@ -29,7 +29,8 @@ public class SummaryService {
                 where t.user_id = :userId and t.status <> 'IGNORED' and t.txn_date between :from and :to)
             """;
 
-    private record Totals(BigDecimal spent, BigDecimal refunds, BigDecimal income, long newCount) {
+    private record Totals(BigDecimal spent, BigDecimal refunds, BigDecimal income, BigDecimal invested,
+                          long newCount) {
     }
 
     private final JdbcClient jdbc;
@@ -46,6 +47,8 @@ public class SummaryService {
                 select coalesce(sum(own_share) filter (where kind = 'EXPENSE'), 0) as spent,
                        coalesce(sum(amount) filter (where kind = 'REFUND'), 0) as refunds,
                        coalesce(sum(own_income) filter (where kind = 'INCOME'), 0) as income,
+                       coalesce(sum(case when direction = 'DEBIT' then amount else -amount end)
+                                filter (where kind = 'INVESTMENT'), 0) as invested,
                        count(*) filter (where status = 'NEW') as new_count
                 from rows""").query(Totals.class).single();
         List<Summary.CategorySpend> byCategory = query(userId, month, """
@@ -54,7 +57,7 @@ public class SummaryService {
                 where r.kind = 'EXPENSE' group by c.id, c.name
                 order by spent desc, c.name""").query(Summary.CategorySpend.class).list();
         return new Summary(month, totals.spent(), totals.refunds(), totals.spent().subtract(totals.refunds()),
-                totals.income(), byCategory, totals.newCount(), friends.totalOwed(userId));
+                totals.income(), totals.invested(), byCategory, totals.newCount(), friends.totalOwed(userId));
     }
 
     private JdbcClient.StatementSpec query(Long userId, YearMonth month, String select) {

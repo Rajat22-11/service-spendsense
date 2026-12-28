@@ -1,7 +1,7 @@
 package com.spendsense.ledger.user;
 
 import com.spendsense.ledger.IntegrationTest;
-import com.spendsense.ledger.common.ConflictException;
+import com.spendsense.ledger.common.ApiException;
 import com.spendsense.ledger.config.AppProperties;
 import com.spendsense.ledger.config.OwnerBootstrap;
 import com.spendsense.ledger.ingest.EventImporter;
@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -37,7 +36,7 @@ class UserTest extends IntegrationTest {
     void rejectsPasswordsBcryptCannotHold() {
         for (String password : new String[]{"", "  ", "x".repeat(73), "é".repeat(37)}) {
             assertThatThrownBy(() -> users.create("asha@example.test", password, "Asha"))
-                    .isInstanceOf(ResponseStatusException.class);
+                    .isInstanceOf(ApiException.class);
         }
         assertThat(count("users")).isZero();
         assertThat(users.create("asha@example.test", "x".repeat(72), "Asha").getId()).isNotNull();
@@ -47,7 +46,7 @@ class UserTest extends IntegrationTest {
     void rejectsTheSameEmailInAnotherCase() {
         user("asha");
         assertThatThrownBy(() -> users.create("ASHA@example.test", PASSWORD, "Other"))
-                .isInstanceOf(ConflictException.class);
+                .isInstanceOf(ApiException.class);
         assertThat(count("users")).isOne();
     }
 

@@ -26,6 +26,7 @@ class SignUpTest extends IntegrationTest {
     void rejectsAnEmailInUse() {
         user("asha");
         assertThat(register("ASHA@example.test", "secret", "").status()).isEqualTo(409);
+        assertThat(register("ASHA@example.test", "secret", "").text("code")).isEqualTo("EMAIL_TAKEN");
         assertThat(count("users")).isOne();
     }
 
