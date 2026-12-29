@@ -30,5 +30,6 @@ Every task leaves `.\mvnw.cmd verify` green. All data in code and tests is fake.
 
 ## 5. Import and docs
 
-- [ ] 5.1 With the owner: back up the database, deploy, create accounts, create any category the owner wants to keep from the tracker with the existing `POST /api/categories` (and point the mapping file at it), set opening balances, dry run, then import; verify each account balance equals the export and a second run imports 0 rows
+- [x] 5.1 With the owner: back up the database, deploy, create accounts, create any category the owner wants to keep from the tracker with the existing `POST /api/categories` (and point the mapping file at it), set opening balances, dry run, then import; verify each account balance equals the export and a second run imports 0 rows
+  - Done on 2026-12-28 from a local service against the Aiven database. The owner declined the backup. 3594 rows were stored and 4 matched bank rows already received. BOB and cash balances equal the export; HDFC differs only by the rows received from email. The second run was proven on a local database with the real file, not repeated on Aiven.
 - [x] 5.2 Update `docs/api/README.md`, `docs/api/reference-data.md`, `docs/api/transactions.md`, `README.md`, `docs/05-service-architecture.md`, `docs/06-data-model.md`, `docs/08-business-rules.md`, `docs/12-development.md` and `docs/13-known-limits.md`; verify the examples against responses of the running service and that the links resolve

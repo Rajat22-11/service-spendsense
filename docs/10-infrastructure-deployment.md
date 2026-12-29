@@ -87,6 +87,9 @@ curl -u <owner-email> https://<ledger>/api/admin/ingestion-failures
 The [Dockerfile](../Dockerfile) builds with Maven and Temurin 21 (tests skipped), then runs the jar on a Temurin 21 JRE
 Alpine image as a non-root user. The port is `PORT`, default 8080.
 
+The build stage takes dependencies from Google's mirror of Maven Central, set in a `settings.xml` that the Dockerfile
+writes. Maven Central answers `429 Too Many Requests` to the shared addresses of hosted builders.
+
 [render.yaml](../render.yaml) sets `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=50 -XX:+UseSerialGC` for the 512 MB instance,
 and `/actuator/health` as the health check. The health check includes the database, so a database outage makes the service
 unhealthy.
