@@ -110,8 +110,9 @@ External schedulers keep the pipeline moving.
 |---|---|---|
 | GitHub Actions (fetcher repository) | `POST /runs` | minutes 17 and 47 of every hour (UTC) |
 | cron-job.org, parser | `GET /actuator/health` | hours 0, 6, 12, 18 IST, minutes 0 and 5, as its README describes |
-| cron-job.org, ledger | `GET /actuator/health` | minutes 10 and 15 of every hour, as this repository's README describes |
+| GitHub Actions (this repository, `keep-alive`) | the ledger's `GET /actuator/health` | IST: every hour from 06:10 to 00:10, then 03:10 |
 
 With these settings a mail can reach the ledger up to about 6 hours after it arrives, because the parser is the step
-woken least often. The cron-job.org jobs are configured by hand and are not in any repository, so check the console for
-the actual times.
+woken least often. The ledger sleeps between calls and reads the waiting events at the next one, at most about an hour
+later by day and three hours at night. GitHub can start a scheduled run late. The cron-job.org jobs are configured by hand and are not
+in any repository, so check the console for the actual times.

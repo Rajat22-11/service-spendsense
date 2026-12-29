@@ -25,7 +25,9 @@
 | Kafka keeps messages about 3 days | A longer outage needs a [mail replay](11-operations.md#replay-mails) |
 | `spendsense.parse-failed` has no consumer or alert | Failed mails disappear after retention unless someone looks |
 | A service that is asleep consumes nothing | See [when things run](01-system-overview.md#when-things-run) |
-| The wake-up times in the parser's README (every 6 hours) and this README (every hour, "after the parser's") do not match | Check the cron-job.org jobs |
+| The parser is woken only every 6 hours, as its README describes | Events reach the ledger late |
+| The ledger sleeps between `keep-alive` calls | An API request can wait a minute or more for it to start |
+| The `keep-alive` workflow can start late, and GitHub disables it after 60 days without repository activity | Events wait longer for the ledger |
 
 ## API and service
 

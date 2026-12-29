@@ -220,9 +220,9 @@ their data, and an admin has to delete them.
 **Render.** Create a Blueprint from this repository. `render.yaml` asks for the secrets. Every push to the linked branch
 deploys.
 
-**cron-job.org.** Render stops a free service after 15 minutes without a request, and a stopped service consumes nothing.
-Add a job that calls `https://<your-service>.onrender.com/actuator/health` at minutes 10 and 15 of every hour, a few
-minutes after the parser's. The first call wakes the service, the second finds it running.
+**Keep-alive.** Render stops a free service after 15 minutes without a request, and a stopped service consumes nothing.
+[keep-alive.yml](.github/workflows/keep-alive.yml) is a GitHub Actions schedule that calls `/actuator/health` every
+hour from 06:10 to 00:10 IST, then at 03:10. Put your own service URL in it. GitHub can start a scheduled run late.
 
 Kafka keeps events for about 3 days. If the service is down longer, events are lost to the ledger until the fetcher sends
 the mails again.

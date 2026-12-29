@@ -104,7 +104,7 @@ flowchart LR
 | No OpenAPI library, mapper library or one-implementation interfaces | Fewer dependencies and layers |
 
 The reasoning in full, including alternatives, is in
-[`openspec/changes/ledger-rebuild/design.md`](../openspec/changes/ledger-rebuild/design.md).
+[`openspec/changes/archive/2026-12-29-ledger-rebuild/design.md`](../openspec/changes/archive/2026-12-29-ledger-rebuild/design.md).
 
 ## Scale assumptions
 

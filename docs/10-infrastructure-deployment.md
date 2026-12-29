@@ -19,7 +19,8 @@ flowchart LR
     end
     gmail[("Gmail")]
     gha -->|POST /runs| f
-    cron -->|health ping| p & l
+    cron -->|health ping| p
+    gha -->|health ping| l
     f <-->|IMAP| gmail
     f --> k --> p --> k --> l --> pg
     ui["UI"] -->|HTTPS| l
@@ -27,7 +28,7 @@ flowchart LR
 
 | Service | Provider | Notes |
 |---|---|---|
-| Three web services | Render free | Stop after 15 minutes without an HTTP request |
+| Three web services | Render free | Stop after 15 minutes without an HTTP request; free instance hours are shared by the workspace |
 | Kafka | Aiven free | 5 topics of 2 partitions, 250 KiB/s, retention up to 3 days, no SLA, powers off without activity |
 | PostgreSQL | Aiven free | Chosen because Render's free Postgres expires after 30 days |
 | Scheduling | GitHub Actions, cron-job.org | See [when things run](01-system-overview.md#when-things-run) |
@@ -69,8 +70,11 @@ The Render deploy does not wait for the GitHub `verify` workflow, so a push with
 ### 4. Schedulers
 
 - Fetcher repository: set the secrets `TRIGGER_URL` and `TRIGGER_SECRET`.
-- cron-job.org: add a `GET` job for the parser's and the ledger's `/actuator/health`. A cold start is longer than
-  cron-job.org's 30 s timeout, so use two calls 5 minutes apart: the first wakes, the second succeeds.
+- This repository: [keep-alive.yml](../.github/workflows/keep-alive.yml) calls the ledger's `/actuator/health` every
+  hour from 06:10 to 00:10 IST, then at 03:10. It holds the service URL, so change it there for another installation. GitHub runs it only from the
+  default branch, and disables scheduled workflows in a public repository after 60 days without activity.
+- cron-job.org: add a `GET` job for the parser's `/actuator/health`. A cold start is longer than cron-job.org's 30 s
+  timeout, so use two calls 5 minutes apart: the first wakes, the second succeeds.
 
 ### 5. Verify
 
